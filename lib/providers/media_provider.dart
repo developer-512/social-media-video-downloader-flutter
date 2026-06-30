@@ -1,7 +1,11 @@
 import 'package:flutter/foundation.dart';
+import 'package:tiktok_downloader/models/media_content.dart';
 import 'package:tiktok_downloader/models/tiktok_post.dart';
+import 'package:tiktok_downloader/models/youtube_video.dart';
 import 'package:tiktok_downloader/services/download_service.dart';
 import 'package:tiktok_downloader/services/tiktok_api_service.dart';
+import 'package:tiktok_downloader/services/url_detector.dart';
+import 'package:tiktok_downloader/services/youtube_api_service.dart';
 
 enum AppStatus { idle, loading, success, error, downloading }
 
@@ -10,61 +14,86 @@ enum VideoQuality { hdNoWatermark, noWatermark, withWatermark }
 class MediaProvider extends ChangeNotifier {
   MediaProvider({
     TikTokApiService? apiService,
+    YouTubeApiService? youtubeApiService,
     DownloadService? downloadService,
   })  : _apiService = apiService ?? TikTokApiService(),
+        _youtubeApiService = youtubeApiService ?? YouTubeApiService(),
         _downloadService = downloadService ?? DownloadService();
 
   final TikTokApiService _apiService;
+  final YouTubeApiService _youtubeApiService;
   final DownloadService _downloadService;
 
   AppStatus _status = AppStatus.idle;
-  TikTokPost? _post;
+  MediaContent? _content;
   String? _errorMessage;
   double _downloadProgress = 0;
   String _downloadLabel = '';
+  String? _lastDownloadMessage;
   final Set<int> _selectedImageIndices = {};
 
   AppStatus get status => _status;
-  TikTokPost? get post => _post;
+  MediaContent? get content => _content;
+  TikTokPost? get post =>
+      _content is TikTokMediaContent ? (_content! as TikTokMediaContent).post : null;
+  YouTubeVideo? get youtubeVideo =>
+      _content is YouTubeMediaContent ? (_content! as YouTubeMediaContent).video : null;
   String? get errorMessage => _errorMessage;
   double get downloadProgress => _downloadProgress;
   String get downloadLabel => _downloadLabel;
+  String? get lastDownloadMessage => _lastDownloadMessage;
   Set<int> get selectedImageIndices => Set.unmodifiable(_selectedImageIndices);
 
   bool get isLoading => _status == AppStatus.loading;
   bool get isDownloading => _status == AppStatus.downloading;
-  bool get hasPost => _post != null;
+  bool get hasContent => _content != null;
+  bool get hasPost => hasContent;
 
   void clearPost() {
-    _post = null;
+    _content = null;
     _errorMessage = null;
     _status = AppStatus.idle;
     _selectedImageIndices.clear();
+    _lastDownloadMessage = null;
     notifyListeners();
   }
 
   Future<void> fetchPost(String input) async {
     if (input.trim().isEmpty) {
-      _setError('Please paste a TikTok link first.');
+      _setError('Please paste a TikTok or YouTube link first.');
+      return;
+    }
+
+    final platform = UrlDetector.detect(input);
+    if (platform == DetectedPlatform.unknown) {
+      _setError('Please enter a valid TikTok or YouTube link.');
       return;
     }
 
     _status = AppStatus.loading;
     _errorMessage = null;
-    _post = null;
+    _content = null;
     _selectedImageIndices.clear();
+    _lastDownloadMessage = null;
     notifyListeners();
 
     try {
-      final result = await _apiService.fetchPost(input);
-      _post = result;
-      if (result.isImageSlideshow) {
-        _selectedImageIndices.addAll(
-          List.generate(result.images.length, (index) => index),
-        );
+      if (platform == DetectedPlatform.youtube) {
+        final video = await _youtubeApiService.fetchVideo(input);
+        _content = YouTubeMediaContent(video);
+      } else {
+        final result = await _apiService.fetchPost(input);
+        _content = TikTokMediaContent(result);
+        if (result.isImageSlideshow) {
+          _selectedImageIndices.addAll(
+            List.generate(result.images.length, (index) => index),
+          );
+        }
       }
       _status = AppStatus.success;
     } on TikTokApiException catch (e) {
+      _setError(e.message);
+    } on YouTubeApiException catch (e) {
       _setError(e.message);
     } catch (_) {
       _setError('Something went wrong. Check your connection and try again.');
@@ -83,7 +112,7 @@ class MediaProvider extends ChangeNotifier {
   }
 
   void selectAllImages() {
-    final images = _post?.images ?? [];
+    final images = post?.images ?? [];
     _selectedImageIndices
       ..clear()
       ..addAll(List.generate(images.length, (i) => i));
@@ -96,13 +125,13 @@ class MediaProvider extends ChangeNotifier {
   }
 
   Future<bool> downloadVideo(VideoQuality quality) async {
-    final post = _post;
-    if (post == null) return false;
+    final tiktokPost = post;
+    if (tiktokPost == null) return false;
 
     final url = switch (quality) {
-      VideoQuality.hdNoWatermark => post.videoOptions.hdNoWatermark,
-      VideoQuality.noWatermark => post.videoOptions.noWatermark,
-      VideoQuality.withWatermark => post.videoOptions.withWatermark,
+      VideoQuality.hdNoWatermark => tiktokPost.videoOptions.hdNoWatermark,
+      VideoQuality.noWatermark => tiktokPost.videoOptions.noWatermark,
+      VideoQuality.withWatermark => tiktokPost.videoOptions.withWatermark,
     };
 
     if (url == null) {
@@ -121,16 +150,30 @@ class MediaProvider extends ChangeNotifier {
       label: 'Downloading $label…',
       task: () => _downloadService.downloadFile(
         url: url,
-        fileName: 'tiktok_${post.id}.mp4',
+        fileName: 'tiktok_${tiktokPost.id}.mp4',
         mediaType: DownloadMediaType.video,
         onProgress: _updateProgress,
       ),
     );
   }
 
+  Future<bool> downloadYouTubeFormat(YouTubeFormat format) async {
+    final video = youtubeVideo;
+    if (video == null) return false;
+
+    return _runDownload(
+      label: 'Downloading ${format.label}…',
+      task: () => _downloadService.downloadYouTubeFormat(
+        format: format,
+        baseName: 'youtube_${video.id}_${format.id}',
+        onProgress: _updateProgress,
+      ),
+    );
+  }
+
   Future<bool> downloadSelectedImages() async {
-    final post = _post;
-    if (post == null || _selectedImageIndices.isEmpty) {
+    final tiktokPost = post;
+    if (tiktokPost == null || _selectedImageIndices.isEmpty) {
       _setError('Select at least one image to download.');
       notifyListeners();
       return false;
@@ -139,8 +182,8 @@ class MediaProvider extends ChangeNotifier {
     return _runDownload(
       label: 'Downloading ${_selectedImageIndices.length} image(s)…',
       task: () => _downloadService.downloadMultipleImages(
-        urls: post.images,
-        baseName: 'tiktok_${post.id}',
+        urls: tiktokPost.images,
+        baseName: 'tiktok_${tiktokPost.id}',
         selectedIndices: _selectedImageIndices,
         onProgress: (current, total, progress) {
           _downloadProgress = ((current - 1) + progress) / total;
@@ -159,13 +202,15 @@ class MediaProvider extends ChangeNotifier {
     _downloadProgress = 0;
     _downloadLabel = label;
     _errorMessage = null;
+    _lastDownloadMessage = null;
     notifyListeners();
 
     try {
-      await task();
+      final result = await task();
       _status = AppStatus.success;
       _downloadProgress = 1;
-      _downloadLabel = 'Saved to gallery';
+      _downloadLabel = result.message ?? 'Saved to gallery';
+      _lastDownloadMessage = result.message;
       notifyListeners();
       return true;
     } catch (e) {
@@ -189,6 +234,7 @@ class MediaProvider extends ChangeNotifier {
   @override
   void dispose() {
     _apiService.dispose();
+    _youtubeApiService.dispose();
     super.dispose();
   }
 }

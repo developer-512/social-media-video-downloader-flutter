@@ -1,12 +1,12 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:tiktok_downloader/core/theme.dart';
-import 'package:tiktok_downloader/models/tiktok_post.dart';
+import 'package:tiktok_downloader/models/media_content.dart';
 
 class PostPreviewHeader extends StatelessWidget {
-  const PostPreviewHeader({super.key, required this.post});
+  const PostPreviewHeader({super.key, required this.content});
 
-  final TikTokPost post;
+  final MediaContent content;
 
   @override
   Widget build(BuildContext context) {
@@ -16,7 +16,7 @@ class PostPreviewHeader extends StatelessWidget {
         ClipRRect(
           borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
           child: CachedNetworkImage(
-            imageUrl: post.cover,
+            imageUrl: content.cover,
             width: 88,
             height: 88,
             fit: BoxFit.cover,
@@ -38,25 +38,25 @@ class PostPreviewHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '@${post.author.uniqueId}',
+                content.authorLabel,
                 style: AppTheme.headline.copyWith(color: AppColors.primary),
               ),
               const SizedBox(height: 4),
               Text(
-                post.author.nickname,
+                content.authorName,
                 style: AppTheme.subhead,
               ),
-              if (post.title.isNotEmpty) ...[
+              if (content.title.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
-                  post.title,
+                  content.title,
                   style: AppTheme.footnote,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                 ),
               ],
               const SizedBox(height: 8),
-              _MediaTypeBadge(post: post),
+              _MediaTypeBadge(content: content),
             ],
           ),
         ),
@@ -66,34 +66,50 @@ class PostPreviewHeader extends StatelessWidget {
 }
 
 class _MediaTypeBadge extends StatelessWidget {
-  const _MediaTypeBadge({required this.post});
+  const _MediaTypeBadge({required this.content});
 
-  final TikTokPost post;
+  final MediaContent content;
 
   @override
   Widget build(BuildContext context) {
-    final isVideo = post.isVideo;
+    final (label, icon, color) = switch (content) {
+      TikTokMediaContent(:final post) when post.isVideo => (
+          'TikTok Video',
+          CupertinoIcons.play_circle,
+          AppColors.primary,
+        ),
+      TikTokMediaContent(:final post) => (
+          '${post.images.length} Images',
+          CupertinoIcons.photo_on_rectangle,
+          AppColors.secondary,
+        ),
+      YouTubeMediaContent(:final video) when video.isShort => (
+          'YouTube Short',
+          CupertinoIcons.play_rectangle,
+          AppColors.warning,
+        ),
+      YouTubeMediaContent() => (
+          'YouTube Video',
+          CupertinoIcons.play_rectangle,
+          AppColors.warning,
+        ),
+    };
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: isVideo
-            ? AppColors.primary.withValues(alpha: 0.12)
-            : AppColors.secondary.withValues(alpha: 0.12),
+        color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            isVideo ? CupertinoIcons.play_circle : CupertinoIcons.photo_on_rectangle,
-            size: 14,
-            color: isVideo ? AppColors.primary : AppColors.secondary,
-          ),
+          Icon(icon, size: 14, color: color),
           const SizedBox(width: 4),
           Text(
-            isVideo ? 'Video' : '${post.images.length} Images',
+            label,
             style: AppTheme.caption.copyWith(
-              color: isVideo ? AppColors.primary : AppColors.secondary,
+              color: color,
               fontWeight: FontWeight.w600,
             ),
           ),

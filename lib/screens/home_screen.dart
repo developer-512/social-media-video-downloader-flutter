@@ -3,12 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
 import 'package:tiktok_downloader/core/theme.dart';
+import 'package:tiktok_downloader/models/media_content.dart';
+import 'package:tiktok_downloader/models/youtube_video.dart';
 import 'package:tiktok_downloader/providers/media_provider.dart';
 import 'package:tiktok_downloader/widgets/glass_card.dart';
 import 'package:tiktok_downloader/widgets/image_gallery_grid.dart';
 import 'package:tiktok_downloader/widgets/post_preview_header.dart';
 import 'package:tiktok_downloader/widgets/url_input_section.dart';
 import 'package:tiktok_downloader/widgets/video_download_options.dart';
+import 'package:tiktok_downloader/widgets/youtube_download_options.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -60,7 +63,20 @@ class _HomeScreenState extends State<HomeScreen> {
     final ok = await provider.downloadVideo(quality);
     if (!mounted) return;
     if (ok) {
-      _showSnack('Saved to your gallery');
+      _showSnack(provider.lastDownloadMessage ?? 'Saved to your gallery');
+    } else {
+      _showSnack(provider.errorMessage ?? 'Download failed', isError: true);
+    }
+  }
+
+  Future<void> _downloadYouTube(
+    MediaProvider provider,
+    YouTubeFormat format,
+  ) async {
+    final ok = await provider.downloadYouTubeFormat(format);
+    if (!mounted) return;
+    if (ok) {
+      _showSnack(provider.lastDownloadMessage ?? 'Saved to your gallery');
     } else {
       _showSnack(provider.errorMessage ?? 'Download failed', isError: true);
     }
@@ -89,12 +105,12 @@ class _HomeScreenState extends State<HomeScreen> {
             slivers: [
               CupertinoSliverNavigationBar(
                 largeTitle: Text(
-                  'TikTok\nDownloader',
+                  'Video\nDownloader',
                   style: AppTheme.display,
                 ),
                 backgroundColor: AppColors.background.withValues(alpha: 0.92),
                 border: null,
-                trailing: provider.hasPost
+                trailing: provider.hasContent
                     ? CupertinoButton(
                         padding: EdgeInsets.zero,
                         onPressed: provider.isLoading || provider.isDownloading
@@ -131,33 +147,17 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                       ],
-                      if (provider.hasPost && !provider.isLoading) ...[
+                      if (provider.hasContent && !provider.isLoading) ...[
                         const SizedBox(height: 24),
                         GlassCard(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              PostPreviewHeader(post: provider.post!),
+                              PostPreviewHeader(content: provider.content!),
                               const SizedBox(height: 24),
                               const Divider(height: 1, color: AppColors.separator),
                               const SizedBox(height: 24),
-                              if (provider.post!.isVideo)
-                                VideoDownloadOptions(
-                                  post: provider.post!,
-                                  isDownloading: provider.isDownloading,
-                                  onDownload: (quality) =>
-                                      _downloadVideo(provider, quality),
-                                )
-                              else
-                                ImageGalleryGrid(
-                                  images: provider.post!.images,
-                                  selectedIndices: provider.selectedImageIndices,
-                                  onToggle: provider.toggleImageSelection,
-                                  onSelectAll: provider.selectAllImages,
-                                  onDeselectAll: provider.deselectAllImages,
-                                  isDownloading: provider.isDownloading,
-                                  onDownload: () => _downloadImages(provider),
-                                ),
+                              ..._buildDownloadSection(provider),
                             ],
                           ),
                         ).animate().fadeIn(duration: 350.ms).slideY(begin: 0.04, end: 0),
@@ -192,7 +192,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                       const SizedBox(height: 32),
                       Text(
-                        'Paste a TikTok share link to download videos in HD with or without watermark, or save photo slideshows.',
+                        'Paste a TikTok or YouTube link to download videos in multiple qualities, audio as MP3, or save TikTok photo slideshows.',
                         style: AppTheme.footnote,
                         textAlign: TextAlign.center,
                       ),
@@ -205,5 +205,37 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       },
     );
+  }
+
+  List<Widget> _buildDownloadSection(MediaProvider provider) {
+    final content = provider.content!;
+
+    return switch (content) {
+      YouTubeMediaContent(:final video) => [
+          YouTubeDownloadOptions(
+            video: video,
+            isDownloading: provider.isDownloading,
+            onDownload: (format) => _downloadYouTube(provider, format),
+          ),
+        ],
+      TikTokMediaContent(:final post) when post.isVideo => [
+          VideoDownloadOptions(
+            post: post,
+            isDownloading: provider.isDownloading,
+            onDownload: (quality) => _downloadVideo(provider, quality),
+          ),
+        ],
+      TikTokMediaContent(:final post) => [
+          ImageGalleryGrid(
+            images: post.images,
+            selectedIndices: provider.selectedImageIndices,
+            onToggle: provider.toggleImageSelection,
+            onSelectAll: provider.selectAllImages,
+            onDeselectAll: provider.deselectAllImages,
+            isDownloading: provider.isDownloading,
+            onDownload: () => _downloadImages(provider),
+          ),
+        ],
+    };
   }
 }

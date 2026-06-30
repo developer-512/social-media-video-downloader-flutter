@@ -6,7 +6,7 @@ void main() {
     await tester.pumpWidget(const TikTokDownloaderApp());
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('TikTok'), findsWidgets);
+    expect(find.textContaining('Downloader'), findsWidgets);
     expect(find.text('Analyze Link'), findsOneWidget);
   });
 }

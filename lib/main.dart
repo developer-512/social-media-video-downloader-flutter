@@ -27,7 +27,7 @@ class TikTokDownloaderApp extends StatelessWidget {
     return ChangeNotifierProvider(
       create: (_) => MediaProvider(),
       child: CupertinoApp(
-        title: 'TikTok Downloader',
+        title: 'Video Downloader',
         debugShowCheckedModeBanner: false,
         theme: const CupertinoThemeData(
           primaryColor: AppColors.primary,

@@ -43,7 +43,7 @@ class _UrlInputSectionState extends State<UrlInputSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('TikTok Link', style: AppTheme.headline),
+        Text('Video Link', style: AppTheme.headline),
         const SizedBox(height: 8),
         Text(AppConstants.supportedFormats, style: AppTheme.footnote),
         const SizedBox(height: 16),
